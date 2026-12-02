@@ -57,6 +57,15 @@ const modules = [
     href: "https://docs.google.com/presentation/d/1HuHqeVXtchv_rRbncaZ8AFCU5-1akNG7/edit?usp=sharing&ouid=109910053988094453069&rtpof=true&sd=true",
     accent: "dark",
   },
+  {
+    number: "07",
+    title: "MSA07 Training Material_25.09.2018",
+    description:
+      "Materi Basic Training Untuk MSA07 Training Material . Digunakan sebagai referensi pembelajaran MSA07 Training Material_25.09.2018.",
+    type: "PDF",
+    href: "https://drive.google.com/file/d/1Zv9T1yCZIYKZDAtFmPz5I8BKNPUOCe5C/view?usp=sharing",
+    accent: "dark",
+  },
 
 ];
 
