@@ -28,6 +28,7 @@ type OutputRow = {
     defectName: string;
     customerName: string;
     inspectorName: string;
+    inputBy: string;
 };
 
 const OUTPUT_HEADERS = [
@@ -43,6 +44,7 @@ const OUTPUT_HEADERS = [
     "Defect Name",
     "Customer Name",
     "Inspector Name",
+    "Input by",
 ];
 
 const HEADER_ALIASES: Record<keyof OutputRow, string[]> = {
@@ -62,6 +64,7 @@ const HEADER_ALIASES: Record<keyof OutputRow, string[]> = {
     defectName: ["defect name", "defect"],
     customerName: ["customer name", "customer"],
     inspectorName: ["inspector name", "inspector"],
+    inputBy: ["input by", "inputby"],
 };
 
 const REQUIRED_KEYS: (keyof OutputRow)[] = [
@@ -375,7 +378,15 @@ function dateToTimestamp(value: string): number {
     return timestamp;
 }
 
-async function parseWorkbook(file: File): Promise<OutputRow[]> {
+type ParseWorkbookResult = {
+    rows: OutputRow[];
+    warning: string;
+};
+
+async function parseWorkbook(
+    file: File,
+    inputBy: string
+): Promise<ParseWorkbookResult> {
     const workbook = new ExcelJS.Workbook();
     const buffer = await file.arrayBuffer();
 
@@ -412,6 +423,7 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
             defectName: "Defect Name",
             customerName: "Customer Name",
             inspectorName: "Inspector Name",
+            inputBy: "Input by",
         };
 
         throw new Error(
@@ -422,6 +434,7 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
     }
 
     const rows: OutputRow[] = [];
+    const validationIssues: string[] = [];
 
     for (
         let rowNumber = header.rowNumber + 1;
@@ -434,9 +447,28 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
             getCell(row, headerMap.materialCode)
         );
 
-        const materialDesc = cellToText(
+        const originalMaterialDesc = cellToText(
             getCell(row, headerMap.materialDesc)
         );
+
+        // Sesuaikan Material Desc berdasarkan Material Code.
+        const normalizedMaterialCode = materialCode
+            .trim()
+            .toUpperCase();
+
+        let materialDesc = originalMaterialDesc;
+
+        if (
+            normalizedMaterialCode.startsWith("87610-I7") ||
+            normalizedMaterialCode.startsWith("87610-I6")
+        ) {
+            materialDesc = "O/S REAR VIEW MIRROR LH";
+        } else if (
+            normalizedMaterialCode.startsWith("87620-I7") ||
+            normalizedMaterialCode.startsWith("87620-I6")
+        ) {
+            materialDesc = "O/S REAR VIEW MIRROR RH";
+        }
 
         const rawCustomerName = getCell(row, headerMap.customerName);
 
@@ -448,6 +480,26 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
         // Hapus seluruh baris milik customer yang dikecualikan.
         if (isExcludedCustomer(rawCustomerName)) {
             continue;
+        }
+
+        const defectName = normalizeDefectName(
+            getCell(row, headerMap.defectName)
+        );
+        const ngQty = normalizeNgQty(
+            getCell(row, headerMap.ngQty)
+        );
+        const ngQtyNumber = Number(
+            String(ngQty).trim().replace(",", ".")
+        );
+
+        // Jika Defect Name terisi (selain NO DEFECT/NO DEFFECT)
+        // tetapi NG Qty = 0, hentikan proses dan tampilkan baris bermasalah.
+        if (defectName && ngQtyNumber === 0) {
+            validationIssues.push(
+                `Baris Excel ${rowNumber}: Date ${formatDate(
+                    getCell(row, headerMap.date)
+                )}, Material Code ${materialCode}, Defect Name "${defectName}", NG Qty 0`
+            );
         }
 
         rows.push({
@@ -467,23 +519,22 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
                 getCell(row, headerMap.sampleQty)
             ),
 
-            ngQty: normalizeNgQty(
-                getCell(row, headerMap.ngQty)
-            ),
+            ngQty,
 
             // Result dan PPM selalu kosong.
             result: "",
             ppm: "",
 
-            defectName: normalizeDefectName(
-                getCell(row, headerMap.defectName)
-            ),
+            defectName,
 
             customerName: normalizeCustomerName(rawCustomerName),
 
             inspectorName: cellToText(
                 getCell(row, headerMap.inspectorName)
             ),
+
+            // Input by berasal dari input pengguna dan disimpan kapital.
+            inputBy: inputBy.trim().toUpperCase(),
         });
     }
 
@@ -509,7 +560,19 @@ async function parseWorkbook(file: File): Promise<OutputRow[]> {
         );
     });
 
-    return rows;
+    const warning =
+        validationIssues.length > 0
+            ? [
+                  `Ditemukan ${validationIssues.length} data perlu diperiksa: Defect Name terisi, tetapi NG Qty = 0.`,
+                  ...validationIssues.slice(0, 20),
+                  ...(validationIssues.length > 20
+                      ? [`...dan ${validationIssues.length - 20} baris lainnya.`]
+                      : []),
+                  "Silakan periksa data tersebut pada file Excel."
+              ].join("\\n")
+            : "";
+
+    return { rows, warning };
 }
 
 function displayValue(value: string | number): string {
@@ -529,13 +592,16 @@ export default function Home() {
     const [rows, setRows] = useState<OutputRow[]>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [warning, setWarning] = useState("");
     const [dragging, setDragging] = useState(false);
     const [sheetName] = useState("Converted Data");
+    const [inputBy, setInputBy] = useState("");
 
     const previewRows = rows;
 
     async function processFile(selectedFile: File) {
         setError("");
+        setWarning("");
         setRows([]);
 
         if (!selectedFile.name.toLowerCase().endsWith(".xlsx")) {
@@ -546,12 +612,22 @@ export default function Home() {
             return;
         }
 
+        if (!inputBy.trim()) {
+            setFile(null);
+            setError("Input by wajib diisi sebelum upload file Excel.");
+            return;
+        }
+
         setFile(selectedFile);
         setBusy(true);
 
         try {
-            const result = await parseWorkbook(selectedFile);
-            setRows(result);
+            const result = await parseWorkbook(
+                selectedFile,
+                inputBy.trim().toUpperCase()
+            );
+            setRows(result.rows);
+            setWarning(result.warning);
         } catch (err) {
             setError(
                 err instanceof Error
@@ -611,6 +687,7 @@ export default function Home() {
             { header: OUTPUT_HEADERS[9], key: "defectName", width: 20 },
             { header: OUTPUT_HEADERS[10], key: "customerName", width: 25 },
             { header: OUTPUT_HEADERS[11], key: "inspectorName", width: 20 },
+            { header: OUTPUT_HEADERS[12], key: "inputBy", width: 20 },
         ];
 
         rows.forEach((item) => {
@@ -647,9 +724,9 @@ export default function Home() {
             };
         });
 
-        // Freeze header dan aktifkan filter sampai kolom L.
+        // Freeze header dan aktifkan filter sampai kolom M.
         worksheet.views = [{ state: "frozen", ySplit: 1 }];
-        worksheet.autoFilter = { from: "A1", to: "L1" };
+        worksheet.autoFilter = { from: "A1", to: "M1" };
 
         // Styling baris data.
         worksheet.eachRow((row, rowNumber) => {
@@ -697,6 +774,7 @@ export default function Home() {
         setFile(null);
         setRows([]);
         setError("");
+        setWarning("");
 
         if (inputRef.current) {
             inputRef.current.value = "";
@@ -731,6 +809,52 @@ export default function Home() {
                         </div>
 
                         <span className="step-pill">STEP 01</span>
+                    </div>
+
+                    <div
+                        style={{
+                            marginBottom: "18px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "8px",
+                        }}
+                    >
+                        <label
+                            htmlFor="input-by"
+                            style={{
+                                fontSize: "14px",
+                                fontWeight: 600,
+                                color: "inherit",
+                            }}
+                        >
+                            Input by
+                        </label>
+                        <input
+                            id="input-by"
+                            type="text"
+                            value={inputBy}
+                            onChange={(event) =>
+                                setInputBy(event.target.value.toUpperCase())
+                            }
+                            placeholder="Masukkan nama penginput"
+                            autoComplete="off"
+                            style={{
+                                width: "100%",
+                                maxWidth: "420px",
+                                padding: "12px 14px",
+                                border: "1px solid #cbd5e1",
+                                borderRadius: "10px",
+                                outline: "none",
+                                fontSize: "14px",
+                                textTransform: "uppercase",
+                                background: "#ffffff",
+                                color: "#0f172a",
+                            }}
+                        />
+                        <small style={{ color: "#64748b" }}>
+                            Nama otomatis diubah menjadi HURUF KAPITAL dan
+                            ditambahkan ke kolom Input by pada hasil Excel.
+                        </small>
                     </div>
 
                     <div
@@ -825,8 +949,37 @@ export default function Home() {
                     </div>
 
                     {error && (
-                        <div className="error-message">
+                        <div
+                            className="error-message"
+                            style={{ whiteSpace: "pre-line", alignItems: "flex-start" }}
+                        >
                             <X size={17} /> {error}
+                        </div>
+                    )}
+
+                    {warning && (
+                        <div
+                            role="status"
+                            style={{
+                                marginTop: "16px",
+                                padding: "14px 16px",
+                                border: "1px solid #f59e0b",
+                                borderRadius: "10px",
+                                background: "#fffbeb",
+                                color: "#92400e",
+                                whiteSpace: "pre-line",
+                                lineHeight: 1.6,
+                                fontSize: "13px",
+                            }}
+                        >
+                            <strong style={{ display: "block", marginBottom: "6px" }}>
+                                <span aria-hidden="true">⚠️ </span>
+                                Pemberitahuan pemeriksaan data
+                            </strong>
+                            {warning}
+                            <div style={{ marginTop: "8px", fontWeight: 600 }}>
+                                Data tetap dapat dipreview dan di-download.
+                            </div>
                         </div>
                     )}
 
@@ -889,6 +1042,7 @@ export default function Home() {
                                             <td>{row.defectName}</td>
                                             <td>{row.customerName}</td>
                                             <td>{row.inspectorName}</td>
+                                            <td>{row.inputBy}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -901,7 +1055,7 @@ export default function Home() {
 
                                 <span>
                                     {rows.length.toLocaleString("id-ID")} baris
-                                    · 12 kolom · 1 worksheet
+                                    · 13 kolom · 1 worksheet
                                 </span>
                             </div>
 
