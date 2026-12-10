@@ -851,10 +851,7 @@ export default function Home() {
                                 color: "#0f172a",
                             }}
                         />
-                        <small style={{ color: "#64748b" }}>
-                            Nama otomatis diubah menjadi HURUF KAPITAL dan
-                            ditambahkan ke kolom Input by pada hasil Excel.
-                        </small>
+                        
                     </div>
 
                     <div
