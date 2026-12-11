@@ -1,4 +1,3 @@
-
 "use client";
 
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
@@ -6,7 +5,9 @@ import ExcelJS from "exceljs";
 
 import {
     ArrowDownToLine,
+    Check,
     CheckCircle2,
+    Copy,
     RefreshCw,
     ShieldCheck,
     UploadCloud,
@@ -569,7 +570,7 @@ async function parseWorkbook(
                       ? [`...dan ${validationIssues.length - 20} baris lainnya.`]
                       : []),
                   "Silakan periksa data tersebut pada file Excel."
-              ].join("\\n")
+              ].join("\n")
             : "";
 
     return { rows, warning };
@@ -596,6 +597,7 @@ export default function Home() {
     const [dragging, setDragging] = useState(false);
     const [sheetName] = useState("Converted Data");
     const [inputBy, setInputBy] = useState("");
+    const [copied, setCopied] = useState(false);
 
     const previewRows = rows;
 
@@ -659,6 +661,51 @@ export default function Home() {
 
         if (selected) {
             void processFile(selected);
+        }
+    }
+
+    async function copyPreviewData() {
+        if (!rows.length) return;
+
+        // Salin data saja tanpa header kolom.
+        const data = rows.map((row) => [
+            row.date,
+            row.materialDesc,
+            row.materialCode,
+            row.materialModel,
+            displayValue(row.incomingQty),
+            displayValue(row.sampleQty),
+            row.ngQty,
+            row.result,
+            row.ppm,
+            row.defectName,
+            row.customerName,
+            row.inspectorName,
+            row.inputBy,
+        ]);
+
+        // TSV menjaga setiap nilai masuk ke kolom terpisah saat di-paste ke Excel.
+        const tsv = data
+            .map((row) =>
+                row
+                    .map((value) =>
+                        String(value ?? "")
+                            .replace(/\t/g, " ")
+                            .replace(/\r?\n/g, " ")
+                    )
+                    .join("\t")
+            )
+            .join("\n");
+
+        try {
+            await navigator.clipboard.writeText(tsv);
+            setError("");
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2000);
+        } catch {
+            setError(
+                "Gagal menyalin data. Pastikan website dibuka melalui HTTPS atau localhost, lalu coba kembali."
+            );
         }
     }
 
@@ -975,7 +1022,7 @@ export default function Home() {
                             </strong>
                             {warning}
                             <div style={{ marginTop: "8px", fontWeight: 600 }}>
-                                Data tetap dapat dipreview dan di-download.
+                                Data tetap dapat di-download.
                             </div>
                         </div>
                     )}
@@ -1048,7 +1095,7 @@ export default function Home() {
 
                         <div className="download-row">
                             <div>
-                                <strong>File siap di-download</strong>
+                                <strong>Data siap digunakan</strong>
 
                                 <span>
                                     {rows.length.toLocaleString("id-ID")} baris
@@ -1056,13 +1103,43 @@ export default function Home() {
                                 </span>
                             </div>
 
-                            <button
-                                className="download-button"
-                                onClick={() => void downloadExcel()}
+                            <div
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "10px",
+                                    flexWrap: "wrap",
+                                }}
                             >
-                                <ArrowDownToLine size={18} />
-                                Download Excel
-                            </button>
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() => void copyPreviewData()}
+                                    disabled={copied}
+                                    aria-live="polite"
+                                >
+                                    {copied ? (
+                                        <>
+                                            <Check size={18} />
+                                            Copied!
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Copy size={25} />
+                                            
+                                        </>
+                                    )}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="download-button"
+                                    onClick={() => void downloadExcel()}
+                                >
+                                    <ArrowDownToLine size={18} />
+                                    Download
+                                </button>
+                            </div>
                         </div>
                     </section>
                 )}
