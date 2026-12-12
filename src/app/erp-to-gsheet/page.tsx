@@ -97,7 +97,7 @@ const EXCLUDED_CUSTOMERS = [
     "MEXPIA S.A DE C.V. BLVD.INSURGENTES 20252.",
     "SAMSUNG ELECTRONICS HCMC CE COMPLEX CO., LTD",
     "SAMSUNG ELECTRONICS EGYPT S.A.E",
-    "SAMSUNG ELETRONICA DA AMAZONIA LTDA"
+    "SAMSUNG ELETRONICA DA AMAZONIA LTDA",
 ];
 
 // Prioritas urutan customer pada tanggal yang sama.
@@ -475,6 +475,11 @@ async function parseWorkbook(
 
         // Abaikan baris yang tidak memiliki Material Code dan Material Desc.
         if (!materialCode && !materialDesc) {
+            continue;
+        }
+
+        // Hapus seluruh baris jika Customer Name kosong atau hanya berisi spasi.
+        if (!cellToText(rawCustomerName).trim()) {
             continue;
         }
 
