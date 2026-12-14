@@ -571,9 +571,13 @@ async function parseWorkbook(
             const ngQtyForComparison = parseQtyForComparison(
                 getCell(row, headerMap.ngQty)
             );
-            const defectQtyForComparison = parseQtyForComparison(
+            const defectQtyRaw = parseQtyForComparison(
                 getCell(row, defectQtyColumn)
             );
+
+            // Defect Qty dibagi 1000 agar satuannya sama dengan NG Qty.
+            const defectQtyForComparison =
+                defectQtyRaw !== null ? defectQtyRaw / 1000 : null;
 
             if (
                 ngQtyForComparison !== null &&
@@ -585,7 +589,7 @@ async function parseWorkbook(
                     `Date: ${formatDate(getCell(row, headerMap.date))}\n` +
                     `Material Code: ${materialCode}\n` +
                     `NG Qty: ${formatQtyForWarning(ngQtyForComparison)}\n` +
-                    `Defect Qty: ${formatQtyForWarning(defectQtyForComparison)}`
+                    `Defect Qty (setelah dibagi 1000): ${formatQtyForWarning(defectQtyForComparison)}`
                 );
             }
         }
@@ -1128,7 +1132,7 @@ export default function Home() {
                             </strong>
                             {warning}
                             <div style={{ marginTop: "8px", fontWeight: 600 }}>
-                                Data tetap dapat di-copy, dan di-download.
+                                Data tetap dapat di-preview, di-copy, dan di-download.
                             </div>
                         </div>
                     )}
