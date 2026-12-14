@@ -267,6 +267,50 @@ function normalizeNgQty(value: unknown): number | string {
     return text.replace(/\.0+$/, "");
 }
 
+// Mengubah nilai Qty menjadi angka untuk dibandingkan.
+// Fungsi ini tidak mengubah satuan atau membagi angka seperti normalizeQty.
+function parseQtyForComparison(value: unknown): number | null {
+    if (value === null || value === undefined || value === "") {
+        return 0;
+    }
+
+    if (typeof value === "number") {
+        return Number.isFinite(value) ? value : null;
+    }
+
+    if (typeof value === "object" && value !== null && "result" in value) {
+        return parseQtyForComparison(
+            (value as { result: unknown }).result
+        );
+    }
+
+    let raw = cellToText(value).trim();
+
+    if (!raw) {
+        return 0;
+    }
+
+    raw = raw.replace(/\s/g, "").replace(/[^\d,.-]/g, "");
+
+    // Mendukung format Indonesia (1.000,5) dan format desimal umum (1000.5).
+    if (raw.includes(".") && raw.includes(",")) {
+        raw = raw.replace(/\./g, "").replace(",", ".");
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(raw)) {
+        raw = raw.replace(/\./g, "");
+    } else if (raw.includes(",")) {
+        raw = raw.replace(",", ".");
+    }
+
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatQtyForWarning(value: number): string {
+    return new Intl.NumberFormat("id-ID", {
+        maximumFractionDigits: 6,
+    }).format(value);
+}
+
 function findHeaderRow(sheet: ExcelJS.Worksheet) {
     const scanLimit = Math.min(sheet.rowCount, 30);
 
@@ -408,6 +452,18 @@ async function parseWorkbook(
     }
 
     const headerMap = makeHeaderMap(header.row);
+
+    // Kolom Defect Qty bersifat opsional dan hanya dipakai untuk validasi.
+    let defectQtyColumn: number | undefined;
+
+    header.row.eachCell((cell, columnNumber) => {
+        const headerName = normalizeHeader(cell.value);
+
+        if (["defect qty", "defect quantity"].includes(headerName)) {
+            defectQtyColumn = columnNumber;
+        }
+    });
+
     const missing = REQUIRED_KEYS.filter((key) => !headerMap[key]);
 
     if (missing.length) {
@@ -436,6 +492,7 @@ async function parseWorkbook(
 
     const rows: OutputRow[] = [];
     const validationIssues: string[] = [];
+    const qtyMismatchIssues: string[] = [];
 
     for (
         let rowNumber = header.rowNumber + 1;
@@ -508,6 +565,31 @@ async function parseWorkbook(
             );
         }
 
+        // Cocokkan NG Qty dan Defect Qty. Ketidaksesuaian hanya menjadi
+        // pemberitahuan, bukan error, sehingga baris tetap masuk ke hasil.
+        if (defectQtyColumn !== undefined) {
+            const ngQtyForComparison = parseQtyForComparison(
+                getCell(row, headerMap.ngQty)
+            );
+            const defectQtyForComparison = parseQtyForComparison(
+                getCell(row, defectQtyColumn)
+            );
+
+            if (
+                ngQtyForComparison !== null &&
+                defectQtyForComparison !== null &&
+                Math.abs(ngQtyForComparison - defectQtyForComparison) > 0.000001
+            ) {
+                qtyMismatchIssues.push(
+                    `Baris Excel ${rowNumber}:\n` +
+                    `Date: ${formatDate(getCell(row, headerMap.date))}\n` +
+                    `Material Code: ${materialCode}\n` +
+                    `NG Qty: ${formatQtyForWarning(ngQtyForComparison)}\n` +
+                    `Defect Qty: ${formatQtyForWarning(defectQtyForComparison)}`
+                );
+            }
+        }
+
         rows.push({
             date: formatDate(getCell(row, headerMap.date)),
             materialDesc,
@@ -566,17 +648,36 @@ async function parseWorkbook(
         );
     });
 
-    const warning =
-        validationIssues.length > 0
-            ? [
-                  `Ditemukan ${validationIssues.length} data perlu diperiksa: Defect Name terisi, tetapi NG Qty = 0.`,
-                  ...validationIssues.slice(0, 20),
-                  ...(validationIssues.length > 20
-                      ? [`...dan ${validationIssues.length - 20} baris lainnya.`]
-                      : []),
-                  "Silakan periksa data tersebut pada file Excel."
-              ].join("\n")
-            : "";
+    const warningSections: string[] = [];
+
+    if (validationIssues.length > 0) {
+        warningSections.push(
+            [
+                `Ditemukan ${validationIssues.length} data perlu diperiksa: Defect Name terisi, tetapi NG Qty = 0.`,
+                ...validationIssues.slice(0, 20),
+                ...(validationIssues.length > 20
+                    ? [`...dan ${validationIssues.length - 20} baris lainnya.`]
+                    : []),
+            ].join("\n")
+        );
+    }
+
+    if (qtyMismatchIssues.length > 0) {
+        warningSections.push(
+            [
+                `Ditemukan ${qtyMismatchIssues.length} data dengan NG Qty dan Defect Qty tidak sama.`,
+                ...qtyMismatchIssues.slice(0, 20),
+                ...(qtyMismatchIssues.length > 20
+                    ? [`...dan ${qtyMismatchIssues.length - 20} baris lainnya.`]
+                    : []),
+            ].join("\n")
+        );
+    }
+
+    const warning = warningSections.length > 0
+        ? warningSections.join("\n\n") +
+          "\n\nSilakan periksa kembali data tersebut pada file Excel."
+        : "";
 
     return { rows, warning };
 }
@@ -1027,7 +1128,7 @@ export default function Home() {
                             </strong>
                             {warning}
                             <div style={{ marginTop: "8px", fontWeight: 600 }}>
-                                Data tetap dapat di-download.
+                                Data tetap dapat di-copy, dan di-download.
                             </div>
                         </div>
                     )}
