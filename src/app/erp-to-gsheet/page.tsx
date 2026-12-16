@@ -1,3 +1,4 @@
+
 "use client";
 
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
@@ -90,7 +91,13 @@ const REQUIRED_KEYS: (keyof OutputRow)[] = [
     "customerName",
 ];
 
-// Mapping nama customer.
+const MATERIAL_DESC_MAP: Record<string, string> = {
+    "3136.613.04P": "FAN NON GCC",
+    "3136.613.04R": "FAN GCC",
+    "3135.104.04S": "SHROUD ASSY GCC",
+    "3135.104.04P": "SHROUD ASSY NON GCC",
+};
+
 const CUSTOMER_NAME_MAP: Record<string, string> = {
     "PT.HYUNDAI MOTOR MANUFACTURING INDONESIA": "HMMI",
     "PT.APM HYUNDAI TRANSYS INDONESIA": "AHTI",
@@ -100,7 +107,6 @@ const CUSTOMER_NAME_MAP: Record<string, string> = {
     "PT.SUMMIT SEOYON AUTOMOTIVE INDONESIA": "SSA",
 };
 
-// Customer yang tidak ingin dimasukkan ke hasil konversi.
 const EXCLUDED_CUSTOMERS = [
     "SAMSUNG ELECTRONICS HCMC CE COMPLEX CO., LTD.",
     "MEXPIA S.A DE C.V. BLVD.INSURGENTES 20252.",
@@ -109,7 +115,6 @@ const EXCLUDED_CUSTOMERS = [
     "SAMSUNG ELETRONICA DA AMAZONIA LTDA",
 ];
 
-// Prioritas urutan customer pada tanggal yang sama.
 const CUSTOMER_PRIORITY: Record<string, number> = {
     AHTI: 1,
     DAECHANG: 2,
@@ -153,7 +158,6 @@ function normalizeQty(value: unknown): number | string {
 
     raw = raw.replace(/\s/g, "").replace(/[^\d,.-]/g, "");
 
-    // Format Indonesia: titik sebagai pemisah ribuan, koma sebagai desimal.
     if (raw.includes(".") && raw.includes(",")) {
         raw = raw.replace(/\./g, "").replace(",", ".");
     } else if (raw.includes(",")) {
@@ -211,7 +215,10 @@ function cellToText(value: unknown): string {
     return String(value).trim();
 }
 
-// Normalisasi nama customer agar konsisten.
+// ==========================================
+// CUSTOMER FUNCTIONS
+// ==========================================
+
 function normalizeCustomerText(value: unknown): string {
     return cellToText(value)
         .replace(/\s+/g, " ")
@@ -220,7 +227,6 @@ function normalizeCustomerText(value: unknown): string {
         .replace(/^PT\.\s*/, "PT.");
 }
 
-// Menghapus customer tertentu dari data.
 function isExcludedCustomer(value: unknown): boolean {
     const customer = normalizeCustomerText(value);
 
@@ -229,7 +235,6 @@ function isExcludedCustomer(value: unknown): boolean {
     );
 }
 
-// Mengubah nama customer menjadi singkatan.
 function normalizeCustomerName(value: unknown): string {
     const customerName = cellToText(value)
         .replace(/\s+/g, " ")
@@ -240,7 +245,10 @@ function normalizeCustomerName(value: unknown): string {
     return CUSTOMER_NAME_MAP[normalized] ?? customerName;
 }
 
-// Mengosongkan Defect Name jika nilainya NO DEFECT atau NO DEFFECT.
+// ==========================================
+// DEFECT FUNCTIONS
+// ==========================================
+
 function normalizeDefectName(value: unknown): string {
     const text = cellToText(value).trim();
 
@@ -251,7 +259,10 @@ function normalizeDefectName(value: unknown): string {
     return text;
 }
 
-// Ambil nama Inspector sebelum tanda "_". Jika tidak ada "_", gunakan nama utuh.
+// ==========================================
+// INSPECTOR FUNCTIONS
+// ==========================================
+
 function normalizeInspectorName(value: unknown): string {
     const name = cellToText(value).trim();
     const separatorIndex = name.indexOf("_");
@@ -259,10 +270,15 @@ function normalizeInspectorName(value: unknown): string {
     if (separatorIndex < 0) return name;
 
     const prefix = name.slice(0, separatorIndex).trim();
+
     return prefix || name;
 }
 
-// NG Qty dibagi 1000 agar satuannya sama dengan hasil konversi Qty lainnya.
+// ==========================================
+// QUANTITY FUNCTIONS
+// ==========================================
+
+// NG Qty dibagi 1000.
 function normalizeNgQty(value: unknown): number | string {
     const parsed = parseQtyForComparison(value);
 
@@ -295,7 +311,6 @@ function parseQtyForComparison(value: unknown): number | null {
 
     raw = raw.replace(/\s/g, "").replace(/[^\d,.-]/g, "");
 
-    // Mendukung format Indonesia (1.000,5) dan format desimal umum (1000.5).
     if (raw.includes(".") && raw.includes(",")) {
         raw = raw.replace(/\./g, "").replace(",", ".");
     } else if (/^-?\d{1,3}(\.\d{3})+$/.test(raw)) {
@@ -305,6 +320,7 @@ function parseQtyForComparison(value: unknown): number | null {
     }
 
     const parsed = Number(raw);
+
     return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -313,6 +329,10 @@ function formatQtyForWarning(value: number): string {
         maximumFractionDigits: 6,
     }).format(value);
 }
+
+// ==========================================
+// EXCEL HEADER FUNCTIONS
+// ==========================================
 
 function findHeaderRow(sheet: ExcelJS.Worksheet) {
     const scanLimit = Math.min(sheet.rowCount, 30);
@@ -360,6 +380,10 @@ function getCell(row: ExcelJS.Row, column?: number): unknown {
     return row.getCell(column).value;
 }
 
+// ==========================================
+// DATE FUNCTIONS
+// ==========================================
+
 function formatDate(value: unknown): string {
     if (value instanceof Date) {
         return cellToText(value);
@@ -387,16 +411,18 @@ function dateToTimestamp(value: string): number {
     let month: number;
     let day: number;
 
-    // Format YYYY-MM-DD.
-    let match = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    let match = text.match(
+        /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/
+    );
 
     if (match) {
         year = Number(match[1]);
         month = Number(match[2]);
         day = Number(match[3]);
     } else {
-        // Format DD/MM/YYYY atau DD-MM-YYYY.
-        match = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+        match = text.match(
+            /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/
+        );
 
         if (match) {
             day = Number(match[1]);
@@ -425,6 +451,10 @@ function dateToTimestamp(value: string): number {
 
     return timestamp;
 }
+
+// ==========================================
+// PARSE WORKBOOK
+// ==========================================
 
 type ParseWorkbookResult = {
     rows: OutputRow[];
@@ -456,18 +486,22 @@ async function parseWorkbook(
 
     const headerMap = makeHeaderMap(header.row);
 
-    // Kolom Defect Qty bersifat opsional dan hanya dipakai untuk validasi.
+    // Defect Qty opsional dan hanya digunakan untuk validasi.
     let defectQtyColumn: number | undefined;
 
     header.row.eachCell((cell, columnNumber) => {
         const headerName = normalizeHeader(cell.value);
 
-        if (["defect qty", "defect quantity"].includes(headerName)) {
+        if (
+            ["defect qty", "defect quantity"].includes(headerName)
+        ) {
             defectQtyColumn = columnNumber;
         }
     });
 
-    const missing = REQUIRED_KEYS.filter((key) => !headerMap[key]);
+    const missing = REQUIRED_KEYS.filter(
+        (key) => !headerMap[key]
+    );
 
     if (missing.length) {
         const labels: Record<keyof OutputRow, string> = {
@@ -505,6 +539,10 @@ async function parseWorkbook(
     ) {
         const row = worksheet.getRow(rowNumber);
 
+        // ==========================================
+        // MATERIAL CODE & MATERIAL DESC MAPPING
+        // ==========================================
+
         const materialCode = cellToText(
             getCell(row, headerMap.materialCode)
         );
@@ -513,54 +551,71 @@ async function parseWorkbook(
             getCell(row, headerMap.materialDesc)
         );
 
-        // Sesuaikan Material Desc berdasarkan Material Code.
         const normalizedMaterialCode = materialCode
             .trim()
             .toUpperCase();
 
         let materialDesc = originalMaterialDesc;
 
-        if (
+        // PRIORITAS 1: Mapping FAN dan SHROUD.
+        if (MATERIAL_DESC_MAP[normalizedMaterialCode]) {
+            materialDesc = MATERIAL_DESC_MAP[normalizedMaterialCode];
+        }
+
+        // PRIORITAS 2: Mapping O/S REAR VIEW MIRROR LH.
+        else if (
             normalizedMaterialCode.startsWith("87610-I7") ||
             normalizedMaterialCode.startsWith("87610-I6")
         ) {
             materialDesc = "O/S REAR VIEW MIRROR LH";
-        } else if (
+        }
+
+        // PRIORITAS 3: Mapping O/S REAR VIEW MIRROR RH.
+        else if (
             normalizedMaterialCode.startsWith("87620-I7") ||
             normalizedMaterialCode.startsWith("87620-I6")
         ) {
             materialDesc = "O/S REAR VIEW MIRROR RH";
         }
 
-        const rawCustomerName = getCell(row, headerMap.customerName);
+        const rawCustomerName = getCell(
+            row,
+            headerMap.customerName
+        );
 
         // Abaikan baris yang tidak memiliki Material Code dan Material Desc.
         if (!materialCode && !materialDesc) {
             continue;
         }
 
-        // Hapus seluruh baris jika Customer Name kosong atau hanya berisi spasi.
+        // Hapus seluruh baris jika Customer Name kosong.
         if (!cellToText(rawCustomerName).trim()) {
             continue;
         }
 
-        // Hapus seluruh baris milik customer yang dikecualikan.
+        // Hapus customer yang dikecualikan.
         if (isExcludedCustomer(rawCustomerName)) {
             continue;
         }
 
+        // ==========================================
+        // DEFECT NAME & NG QTY
+        // ==========================================
+
         const defectName = normalizeDefectName(
             getCell(row, headerMap.defectName)
         );
+
         const ngQty = normalizeNgQty(
             getCell(row, headerMap.ngQty)
         );
+
         const ngQtyNumber = Number(
             String(ngQty).trim().replace(",", ".")
         );
 
-        // Jika Defect Name terisi (selain NO DEFECT/NO DEFFECT)
-        // tetapi NG Qty = 0, hentikan proses dan tampilkan baris bermasalah.
+        // Defect Name terisi tetapi NG Qty = 0.
+        // Hanya pemberitahuan, bukan error.
         if (defectName && ngQtyNumber === 0) {
             validationIssues.push(
                 `Baris Excel ${rowNumber}: Date ${formatDate(
@@ -569,40 +624,64 @@ async function parseWorkbook(
             );
         }
 
-        // Cocokkan NG Qty dan Defect Qty. Ketidaksesuaian hanya menjadi
-        // pemberitahuan, bukan error, sehingga baris tetap masuk ke hasil.
+        // ==========================================
+        // VALIDASI NG QTY DAN DEFECT QTY
+        // ==========================================
+
         if (defectQtyColumn !== undefined) {
             const ngQtyRaw = parseQtyForComparison(
                 getCell(row, headerMap.ngQty)
             );
+
             const defectQtyRaw = parseQtyForComparison(
                 getCell(row, defectQtyColumn)
             );
 
             // KEDUA nilai dibagi 1000 sebelum dibandingkan.
             const ngQtyForComparison =
-                ngQtyRaw !== null ? ngQtyRaw / 1000 : null;
+                ngQtyRaw !== null
+                    ? ngQtyRaw / 1000
+                    : null;
+
             const defectQtyForComparison =
-                defectQtyRaw !== null ? defectQtyRaw / 1000 : null;
+                defectQtyRaw !== null
+                    ? defectQtyRaw / 1000
+                    : null;
 
             if (
                 ngQtyForComparison !== null &&
                 defectQtyForComparison !== null &&
-                Math.abs(ngQtyForComparison - defectQtyForComparison) > 0.000001
+                Math.abs(
+                    ngQtyForComparison - defectQtyForComparison
+                ) > 0.000001
             ) {
                 qtyMismatchIssues.push(
                     `Baris Excel ${rowNumber}:\n` +
-                    `Date: ${formatDate(getCell(row, headerMap.date))}\n` +
+                    `Date: ${formatDate(
+                        getCell(row, headerMap.date)
+                    )}\n` +
                     `Material Code: ${materialCode}\n` +
-                    `NG Qty : ${formatQtyForWarning(ngQtyForComparison)}\n` +
-                    `Defect Qty : ${formatQtyForWarning(defectQtyForComparison)}`
+                    `NG Qty : ${formatQtyForWarning(
+                        ngQtyForComparison
+                    )}\n` +
+                    `Defect Qty : ${formatQtyForWarning(
+                        defectQtyForComparison
+                    )}`
                 );
             }
         }
 
+        // ==========================================
+        // MASUKKAN DATA KE OUTPUT
+        // ==========================================
+
         rows.push({
-            date: formatDate(getCell(row, headerMap.date)),
+            date: formatDate(
+                getCell(row, headerMap.date)
+            ),
+
             materialDesc,
+
             materialCode,
 
             materialModel: cellToText(
@@ -625,14 +704,16 @@ async function parseWorkbook(
 
             defectName,
 
-            customerName: normalizeCustomerName(rawCustomerName),
+            customerName: normalizeCustomerName(
+                rawCustomerName
+            ),
 
             inspectorName: normalizeInspectorName(
                 getCell(row, headerMap.inspectorName)
             ),
 
-            // Input by berasal dari input pengguna dan disimpan kapital.
             inputBy: inputBy.trim().toUpperCase(),
+
             shift: "",
         });
     }
@@ -643,11 +724,14 @@ async function parseWorkbook(
         );
     }
 
-    // Sorting tanggal terlama ke terbaru.
-    // Jika tanggal sama, gunakan prioritas customer.
+    // ==========================================
+    // SORTING DATA
+    // ==========================================
+
     rows.sort((a, b) => {
         const dateDifference =
-            dateToTimestamp(a.date) - dateToTimestamp(b.date);
+            dateToTimestamp(a.date) -
+            dateToTimestamp(b.date);
 
         if (dateDifference !== 0) {
             return dateDifference;
@@ -659,6 +743,10 @@ async function parseWorkbook(
         );
     });
 
+    // ==========================================
+    // WARNING / NOTIFICATION
+    // ==========================================
+
     const warningSections: string[] = [];
 
     if (validationIssues.length > 0) {
@@ -667,7 +755,9 @@ async function parseWorkbook(
                 `Ditemukan ${validationIssues.length} data perlu diperiksa: Defect Name terisi, tetapi NG Qty = 0.`,
                 ...validationIssues.slice(0, 20),
                 ...(validationIssues.length > 20
-                    ? [`...dan ${validationIssues.length - 20} baris lainnya.`]
+                    ? [
+                        `...dan ${validationIssues.length - 20} baris lainnya.`,
+                    ]
                     : []),
             ].join("\n")
         );
@@ -679,19 +769,26 @@ async function parseWorkbook(
                 `Ditemukan ${qtyMismatchIssues.length} data dengan NG Qty dan Defect Qty tidak sama.`,
                 ...qtyMismatchIssues.slice(0, 20),
                 ...(qtyMismatchIssues.length > 20
-                    ? [`...dan ${qtyMismatchIssues.length - 20} baris lainnya.`]
+                    ? [
+                        `...dan ${qtyMismatchIssues.length - 20} baris lainnya.`,
+                    ]
                     : []),
             ].join("\n")
         );
     }
 
-    const warning = warningSections.length > 0
-        ? warningSections.join("\n\n") +
-          "\n\nSilakan periksa kembali data tersebut pada file Excel."
-        : "";
+    const warning =
+        warningSections.length > 0
+            ? warningSections.join("\n\n") +
+              "\n\nSilakan periksa kembali data tersebut pada file Excel."
+            : "";
 
     return { rows, warning };
 }
+
+// ==========================================
+// DISPLAY FUNCTION
+// ==========================================
 
 function displayValue(value: string | number): string {
     if (typeof value === "number") {
@@ -702,6 +799,10 @@ function displayValue(value: string | number): string {
 
     return value;
 }
+
+// ==========================================
+// MAIN COMPONENT
+// ==========================================
 
 export default function Home() {
     const inputRef = useRef<HTMLInputElement>(null);
@@ -715,20 +816,29 @@ export default function Home() {
     const [sheetName] = useState("Converted Data");
     const [inputBy, setInputBy] = useState("");
     const [copied, setCopied] = useState(false);
-    const [inspectorSettings, setInspectorSettings] = useState<InspectorSetting[]>([]);
 
-    // Terapkan nama Inspector yang diedit dan Shift terpilih ke seluruh baris terkait.
+    const [inspectorSettings, setInspectorSettings] =
+        useState<InspectorSetting[]>([]);
+
+    // Terapkan nama Inspector dan Shift ke seluruh baris terkait.
     const previewRows = rows.map((row) => {
         const setting = inspectorSettings.find(
-            (item) => item.originalName.toUpperCase() === row.inspectorName.toUpperCase()
+            (item) =>
+                item.originalName.toUpperCase() ===
+                row.inspectorName.toUpperCase()
         );
 
         return {
             ...row,
-            inspectorName: setting?.editedName ?? row.inspectorName,
+            inspectorName:
+                setting?.editedName ?? row.inspectorName,
             shift: setting?.shift ?? "",
         };
     });
+
+    // ==========================================
+    // PROCESS FILE
+    // ==========================================
 
     async function processFile(selectedFile: File) {
         setError("");
@@ -738,15 +848,21 @@ export default function Home() {
 
         if (!selectedFile.name.toLowerCase().endsWith(".xlsx")) {
             setFile(null);
+
             setError(
                 "Format belum didukung. Silakan upload file .xlsx (Excel Workbook)."
             );
+
             return;
         }
 
         if (!inputBy.trim()) {
             setFile(null);
-            setError("Input by wajib diisi sebelum upload file Excel.");
+
+            setError(
+                "Input by wajib diisi sebelum upload file Excel."
+            );
+
             return;
         }
 
@@ -758,16 +874,22 @@ export default function Home() {
                 selectedFile,
                 inputBy.trim().toUpperCase()
             );
+
             setRows(result.rows);
             setWarning(result.warning);
 
-            // Buat satu pengaturan untuk setiap nama Inspector yang unik.
+            // Buat satu pengaturan untuk setiap Inspector unik.
             const uniqueInspectors = Array.from(
                 new Map(
                     result.rows
                         .map((row) => row.inspectorName.trim())
                         .filter(Boolean)
-                        .map((name) => [name.toUpperCase(), name] as const)
+                        .map(
+                            (name) => [
+                                name.toUpperCase(),
+                                name,
+                            ] as const
+                        )
                 ).values()
             );
 
@@ -791,7 +913,13 @@ export default function Home() {
         }
     }
 
-    function onInputChange(event: ChangeEvent<HTMLInputElement>) {
+    // ==========================================
+    // UPLOAD EVENTS
+    // ==========================================
+
+    function onInputChange(
+        event: ChangeEvent<HTMLInputElement>
+    ) {
         const selected = event.target.files?.[0];
 
         if (selected) {
@@ -812,10 +940,14 @@ export default function Home() {
         }
     }
 
+    // ==========================================
+    // COPY PREVIEW
+    // ==========================================
+
     async function copyPreviewData() {
         if (!rows.length) return;
 
-        // Salin data saja tanpa header kolom.
+        // Copy data tanpa header kolom.
         const data = previewRows.map((row) => [
             row.date,
             row.materialDesc,
@@ -833,7 +965,6 @@ export default function Home() {
             row.shift,
         ]);
 
-        // TSV menjaga setiap nilai masuk ke kolom terpisah saat di-paste ke Excel.
         const tsv = data
             .map((row) =>
                 row
@@ -848,15 +979,24 @@ export default function Home() {
 
         try {
             await navigator.clipboard.writeText(tsv);
+
             setError("");
             setCopied(true);
-            window.setTimeout(() => setCopied(false), 2000);
+
+            window.setTimeout(
+                () => setCopied(false),
+                2000
+            );
         } catch {
             setError(
                 "Gagal menyalin data. Pastikan website dibuka melalui HTTPS atau localhost, lalu coba kembali."
             );
         }
     }
+
+    // ==========================================
+    // DOWNLOAD EXCEL
+    // ==========================================
 
     async function downloadExcel() {
         if (!previewRows.length) {
@@ -893,6 +1033,7 @@ export default function Home() {
 
         // Styling header.
         const headerRow = worksheet.getRow(1);
+
         headerRow.height = 25;
 
         headerRow.eachCell((cell) => {
@@ -921,9 +1062,15 @@ export default function Home() {
             };
         });
 
-        // Freeze header dan aktifkan filter sampai kolom N.
-        worksheet.views = [{ state: "frozen", ySplit: 1 }];
-        worksheet.autoFilter = { from: "A1", to: "N1" };
+        // Freeze header dan aktifkan filter.
+        worksheet.views = [
+            { state: "frozen", ySplit: 1 },
+        ];
+
+        worksheet.autoFilter = {
+            from: "A1",
+            to: "N1",
+        };
 
         // Styling baris data.
         worksheet.eachRow((row, rowNumber) => {
@@ -931,7 +1078,9 @@ export default function Home() {
                 return;
             }
 
-            row.alignment = { vertical: "middle" };
+            row.alignment = {
+                vertical: "middle",
+            };
 
             row.eachCell((cell) => {
                 cell.border = {
@@ -943,9 +1092,10 @@ export default function Home() {
             });
         });
 
-        // Format angka untuk Incoming Qty dan Sample Qty.
+        // Format angka Incoming Qty dan Sample Qty.
         ["E", "F"].forEach((column) => {
-            worksheet.getColumn(column).numFmt = "#,##0.######";
+            worksheet.getColumn(column).numFmt =
+                "#,##0.######";
         });
 
         const buffer = await workbook.xlsx.writeBuffer();
@@ -958,14 +1108,22 @@ export default function Home() {
         const anchor = document.createElement("a");
 
         anchor.href = url;
+
         anchor.download = `${
             file?.name.replace(/\.xlsx$/i, "") ?? "data"
         }_converted.xlsx`;
 
         anchor.click();
 
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        window.setTimeout(
+            () => URL.revokeObjectURL(url),
+            1000
+        );
     }
+
+    // ==========================================
+    // RESET
+    // ==========================================
 
     function reset() {
         setFile(null);
@@ -978,6 +1136,10 @@ export default function Home() {
             inputRef.current.value = "";
         }
     }
+
+    // ==========================================
+    // RENDER UI
+    // ==========================================
 
     return (
         <>
@@ -996,19 +1158,23 @@ export default function Home() {
                     </h1>
                 </section>
 
+                {/* STEP 01 */}
                 <section className="workspace">
                     <div className="section-heading">
                         <div>
                             <h2>Upload file Excel</h2>
                             <p>
-                                Upload file Excel dan konversi kolom secara
-                                otomatis.
+                                Upload file Excel dan konversi kolom
+                                secara otomatis.
                             </p>
                         </div>
 
-                        <span className="step-pill">STEP 01</span>
+                        <span className="step-pill">
+                            STEP 01
+                        </span>
                     </div>
 
+                    {/* INPUT BY */}
                     <div
                         style={{
                             marginBottom: "18px",
@@ -1027,12 +1193,15 @@ export default function Home() {
                         >
                             Input by
                         </label>
+
                         <input
                             id="input-by"
                             type="text"
                             value={inputBy}
                             onChange={(event) =>
-                                setInputBy(event.target.value.toUpperCase())
+                                setInputBy(
+                                    event.target.value.toUpperCase()
+                                )
                             }
                             placeholder="Masukkan nama penginput"
                             autoComplete="off"
@@ -1049,9 +1218,9 @@ export default function Home() {
                                 color: "#0f172a",
                             }}
                         />
-                        
                     </div>
 
+                    {/* DROPZONE */}
                     <div
                         className={`dropzone ${
                             dragging ? "dragging" : ""
@@ -1081,7 +1250,9 @@ export default function Home() {
                                     Membaca dan mengolah Excel...
                                 </strong>
 
-                                <span>Mohon tunggu sebentar.</span>
+                                <span>
+                                    Mohon tunggu sebentar.
+                                </span>
                             </div>
                         ) : file && rows.length ? (
                             <div className="upload-content">
@@ -1092,8 +1263,8 @@ export default function Home() {
                                 <strong>{file.name}</strong>
 
                                 <span>
-                                    {rows.length.toLocaleString("id-ID")} baris
-                                    data berhasil dibaca.
+                                    {rows.length.toLocaleString("id-ID")}{" "}
+                                    baris data berhasil dibaca.
                                 </span>
 
                                 <div className="file-actions">
@@ -1124,7 +1295,9 @@ export default function Home() {
                                     Drag &amp; drop file Excel di sini
                                 </strong>
 
-                                <span>atau pilih file dari komputer</span>
+                                <span>
+                                    atau pilih file dari komputer
+                                </span>
 
                                 <button
                                     className="primary-button"
@@ -1136,22 +1309,27 @@ export default function Home() {
                                 </button>
 
                                 <small>
-                                    Format .xlsx · Maksimum mengikuti batas
-                                    memori browser
+                                    Format .xlsx · Maksimum mengikuti
+                                    batas memori browser
                                 </small>
                             </div>
                         )}
                     </div>
 
+                    {/* ERROR */}
                     {error && (
                         <div
                             className="error-message"
-                            style={{ whiteSpace: "pre-line", alignItems: "flex-start" }}
+                            style={{
+                                whiteSpace: "pre-line",
+                                alignItems: "flex-start",
+                            }}
                         >
                             <X size={17} /> {error}
                         </div>
                     )}
 
+                    {/* WARNING */}
                     {warning && (
                         <div
                             role="status"
@@ -1167,133 +1345,213 @@ export default function Home() {
                                 fontSize: "13px",
                             }}
                         >
-                            <strong style={{ display: "block", marginBottom: "6px" }}>
-                                <span aria-hidden="true">⚠️ </span>
+                            <strong
+                                style={{
+                                    display: "block",
+                                    marginBottom: "6px",
+                                }}
+                            >
+                                <span aria-hidden="true">
+                                    ⚠️{" "}
+                                </span>
                                 Pemberitahuan pemeriksaan data
                             </strong>
+
                             {warning}
-                            <div style={{ marginTop: "8px", fontWeight: 600 }}>
-                                Data tetap dapat di-preview, di-copy, dan di-download.
+
+                            <div
+                                style={{
+                                    marginTop: "8px",
+                                    fontWeight: 600,
+                                }}
+                            >
+                                Data tetap dapat di-preview, di-copy,
+                                dan di-download.
                             </div>
                         </div>
                     )}
 
                     <div className="info-strip">
                         <ShieldCheck size={18} />
+
                         <span>
-                            Data tidak dikirim ke server atau disimpan ke
-                            database.
+                            Data tidak dikirim ke server atau disimpan
+                            ke database.
                         </span>
                     </div>
                 </section>
 
-                {rows.length > 0 && inspectorSettings.length > 0 && (
-                    <section className="workspace" style={{ marginTop: "20px" }}>
-                        <div className="section-heading">
-                            <div>
-                                <h2>Setting Shift Inspector</h2>
-                                <p>
-                                    Atur Shift untuk setiap Inspector.
-                                </p>
+                {/* STEP 02 - SETTING INSPECTOR */}
+                {rows.length > 0 &&
+                    inspectorSettings.length > 0 && (
+                        <section
+                            className="workspace"
+                            style={{ marginTop: "20px" }}
+                        >
+                            <div className="section-heading">
+                                <div>
+                                    <h2>
+                                        Setting Shift Inspector
+                                    </h2>
+
+                                    <p>
+                                        Atur Shift untuk setiap Inspector.
+                                    </p>
+                                </div>
+
+                                <span className="step-pill">
+                                    STEP 02
+                                </span>
                             </div>
-                            <span className="step-pill">STEP 02</span>
-                        </div>
 
-                        <div className="table-wrap">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Inspector Name (dari ERP)</th>
-                                        <th>Nama Inspector (bisa diedit)</th>
-                                        <th>Shift</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {inspectorSettings.map((item) => (
-                                        <tr key={item.originalName}>
-                                            <td>{item.originalName}</td>
-                                            <td>
-                                                <input
-                                                    type="text"
-                                                    value={item.editedName}
-                                                    onChange={(event) => {
-                                                        const value = event.target.value;
-                                                        setInspectorSettings((current) =>
-                                                            current.map((setting) =>
-                                                                setting.originalName === item.originalName
-                                                                    ? { ...setting, editedName: value }
-                                                                    : setting
-                                                            )
-                                                        );
-                                                    }}
-                                                    aria-label={`Edit nama Inspector ${item.originalName}`}
-                                                    style={{
-                                                        width: "100%",
-                                                        minWidth: "180px",
-                                                        padding: "9px 11px",
-                                                        border: "1px solid #cbd5e1",
-                                                        borderRadius: "8px",
-                                                        fontSize: "13px",
-                                                        color: "#0f172a",
-                                                        background: "#ffffff",
-                                                    }}
-                                                />
-                                            </td>
-                                            <td>
-                                                <select
-                                                    value={item.shift}
-                                                    onChange={(event) => {
-                                                        const value = event.target.value;
-                                                        setInspectorSettings((current) =>
-                                                            current.map((setting) =>
-                                                                setting.originalName === item.originalName
-                                                                    ? { ...setting, shift: value }
-                                                                    : setting
-                                                            )
-                                                        );
-                                                    }}
-                                                    aria-label={`Pilih Shift ${item.originalName}`}
-                                                    style={{
-                                                        minWidth: "130px",
-                                                        padding: "9px 11px",
-                                                        border: "1px solid #cbd5e1",
-                                                        borderRadius: "8px",
-                                                        fontSize: "13px",
-                                                        color: "#0f172a",
-                                                        background: "#ffffff",
-                                                    }}
-                                                >
-                                                    <option value="">Pilih Shift</option>
-                                                    <option value="Shift 1">Shift 1</option>
-                                                    <option value="Shift 2">Shift 2</option>
-                                                    <option value="Shift 3">Shift 3</option>
-                                                </select>
-                                            </td>
+                            <div className="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>
+                                                Inspector Name (dari ERP)
+                                            </th>
+
+                                            <th>
+                                                Nama Inspector (bisa diedit)
+                                            </th>
+
+                                            <th>Shift</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                        <div style={{ marginTop: "12px", fontSize: "13px", color: "#64748b" }}>
-                            {inspectorSettings.length} Inspector unik ditemukan. Nama dan Shift yang dipilih akan diterapkan otomatis ke semua baris terkait.
-                        </div>
-                    </section>
-                )}
+                                    </thead>
 
+                                    <tbody>
+                                        {inspectorSettings.map((item) => (
+                                            <tr key={item.originalName}>
+                                                <td>
+                                                    {item.originalName}
+                                                </td>
+
+                                                <td>
+                                                    <input
+                                                        type="text"
+                                                        value={item.editedName}
+                                                        onChange={(event) => {
+                                                            const value =
+                                                                event.target.value;
+
+                                                            setInspectorSettings(
+                                                                (current) =>
+                                                                    current.map(
+                                                                        (setting) =>
+                                                                            setting.originalName ===
+                                                                            item.originalName
+                                                                                ? {
+                                                                                    ...setting,
+                                                                                    editedName: value,
+                                                                                }
+                                                                                : setting
+                                                                    )
+                                                            );
+                                                        }}
+                                                        aria-label={`Edit nama Inspector ${item.originalName}`}
+                                                        style={{
+                                                            width: "100%",
+                                                            minWidth: "180px",
+                                                            padding: "9px 11px",
+                                                            border: "1px solid #cbd5e1",
+                                                            borderRadius: "8px",
+                                                            fontSize: "13px",
+                                                            color: "#0f172a",
+                                                            background: "#ffffff",
+                                                        }}
+                                                    />
+                                                </td>
+
+                                                <td>
+                                                    <select
+                                                        value={item.shift}
+                                                        onChange={(event) => {
+                                                            const value =
+                                                                event.target.value;
+
+                                                            setInspectorSettings(
+                                                                (current) =>
+                                                                    current.map(
+                                                                        (setting) =>
+                                                                            setting.originalName ===
+                                                                            item.originalName
+                                                                                ? {
+                                                                                    ...setting,
+                                                                                    shift: value,
+                                                                                }
+                                                                                : setting
+                                                                    )
+                                                            );
+                                                        }}
+                                                        aria-label={`Pilih Shift ${item.originalName}`}
+                                                        style={{
+                                                            minWidth: "130px",
+                                                            padding: "9px 11px",
+                                                            border: "1px solid #cbd5e1",
+                                                            borderRadius: "8px",
+                                                            fontSize: "13px",
+                                                            color: "#0f172a",
+                                                            background: "#ffffff",
+                                                        }}
+                                                    >
+                                                        <option value="">
+                                                            Pilih Shift
+                                                        </option>
+
+                                                        <option value="Shift 1">
+                                                            Shift 1
+                                                        </option>
+
+                                                        <option value="Shift 2">
+                                                            Shift 2
+                                                        </option>
+
+                                                        <option value="Shift 3">
+                                                            Shift 3
+                                                        </option>
+                                                    </select>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div
+                                style={{
+                                    marginTop: "12px",
+                                    fontSize: "13px",
+                                    color: "#64748b",
+                                }}
+                            >
+                                {inspectorSettings.length} Inspector unik
+                                ditemukan. Nama dan Shift yang dipilih
+                                akan diterapkan otomatis ke semua baris
+                                terkait.
+                            </div>
+                        </section>
+                    )}
+
+                {/* STEP 03 - PREVIEW */}
                 {rows.length > 0 && (
                     <section className="workspace preview-section">
                         <div className="section-heading">
                             <div>
                                 <h2>Preview hasil</h2>
+
                                 <p>
                                     Menampilkan {previewRows.length} dari{" "}
-                                    {rows.length.toLocaleString("id-ID")} baris
-                                    data. Urutan tanggal: paling lama ke paling
-                                    baru; customer mengikuti prioritas.
+                                    {rows.length.toLocaleString("id-ID")}{" "}
+                                    baris data. Urutan tanggal: paling lama
+                                    ke paling baru; customer mengikuti
+                                    prioritas.
                                 </p>
                             </div>
 
-                            <span className="step-pill">STEP 03</span>
+                            <span className="step-pill">
+                                STEP 03
+                            </span>
                         </div>
 
                         <div className="table-wrap">
@@ -1301,7 +1559,9 @@ export default function Home() {
                                 <thead>
                                     <tr>
                                         {OUTPUT_HEADERS.map((header) => (
-                                            <th key={header}>{header}</th>
+                                            <th key={header}>
+                                                {header}
+                                            </th>
                                         ))}
                                     </tr>
                                 </thead>
@@ -1317,11 +1577,15 @@ export default function Home() {
                                             <td>{row.materialModel}</td>
 
                                             <td className="numeric">
-                                                {displayValue(row.incomingQty)}
+                                                {displayValue(
+                                                    row.incomingQty
+                                                )}
                                             </td>
 
                                             <td className="numeric">
-                                                {displayValue(row.sampleQty)}
+                                                {displayValue(
+                                                    row.sampleQty
+                                                )}
                                             </td>
 
                                             <td>{row.ngQty}</td>
@@ -1338,13 +1602,14 @@ export default function Home() {
                             </table>
                         </div>
 
+                        {/* DOWNLOAD SECTION */}
                         <div className="download-row">
                             <div>
                                 <strong>Data siap digunakan</strong>
 
                                 <span>
-                                    {rows.length.toLocaleString("id-ID")} baris
-                                    · 14 kolom · 1 worksheet
+                                    {rows.length.toLocaleString("id-ID")}{" "}
+                                    baris · 14 kolom · 1 worksheet
                                 </span>
                             </div>
 
@@ -1359,7 +1624,9 @@ export default function Home() {
                                 <button
                                     type="button"
                                     className="secondary-button"
-                                    onClick={() => void copyPreviewData()}
+                                    onClick={() =>
+                                        void copyPreviewData()
+                                    }
                                     disabled={copied}
                                     aria-live="polite"
                                 >
@@ -1369,17 +1636,16 @@ export default function Home() {
                                             Copied!
                                         </>
                                     ) : (
-                                        <>
-                                            <Copy size={25} />
-                                            
-                                        </>
+                                        <Copy size={25} />
                                     )}
                                 </button>
 
                                 <button
                                     type="button"
                                     className="download-button"
-                                    onClick={() => void downloadExcel()}
+                                    onClick={() =>
+                                        void downloadExcel()
+                                    }
                                 >
                                     <ArrowDownToLine size={18} />
                                     Download
